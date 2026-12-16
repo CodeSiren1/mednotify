@@ -1,0 +1,30 @@
+# Gradle cache
+.gradle/
+
+# Android Studio
+.idea/
+*.iml
+
+# Build outputs
+build/
+*.apk
+*.aab
+
+# Local configuration
+local.properties
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties
+
+# Logs
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Native build files
+.externalNativeBuild/
+.cxx/
