@@ -1,112 +1,58 @@
-# MedNotify – Offline Medication Reminder
+# MedNotify
 
-MedNotify is an offline Android application that helps users manage medication schedules through scheduled notifications, voice reminders and snooze functionality.
+**Offline medication reminders for Android · v2.1**
 
-Built using Java and SQLite, the application stores medication details locally without requiring an internet connection for core reminder functionality.
+Schedule a reminder once, every day or on selected weekdays. When it appears, choose **Taken**, **Skipped** or **Snooze** directly from the notification. Open **History** to see when a reminder was scheduled and when you responded.
 
-## Features
+| Schedule | Notification | Activity history |
+|:---:|:---:|:---:|
+| <img src="screenshots/homepage.webp" height="420" alt="Next alarm and saved daily reminder"> | <img src="screenshots/notification.webp" height="420" alt="Notification with response and snooze buttons"> | <img src="screenshots/activityhistory.webp" height="420" alt="History showing one reminder marked taken"> |
 
-- Add and edit medication reminders
-- Schedule medication alerts
-- Voice reminders using Text-to-Speech (TTS)
-- Notifications with Taken and Snooze actions
-- Ten-minute snooze functionality
-- Local data storage using SQLite
-- Alarm rescheduling after device reboot
+## Set up a reminder
 
-## Technology Stack
+1. Tap **Add reminder** and enter a name and instructions.
+2. Choose a time and open **Repeat** to select the days. Tap **Save**.
+3. On the schedule screen, choose a snooze interval and optionally enable spoken reminders. Android reads the text as entered using an installed offline voice. Changing the voice does not translate the text.
 
-| Technology | Purpose |
-|------------|---------|
-| Java | Application logic |
-| XML | User interface |
-| SQLite | Local database |
-| AlarmManager | Reminder scheduling |
-| Text-to-Speech | Voice reminders |
-| Android Notifications | Medication alerts |
-| Gradle | Build automation |
+| New reminder | Repeat days |
+|:---:|:---:|
+| <img src="screenshots/new-reminder.webp" width="220" alt="Name, instructions, time and repeat settings"> | <img src="screenshots/repeat.webp" width="220" alt="Weekday selection with Daily and Once shortcuts"> |
 
-## Project Structure
+## Read the history
 
-```text
-mednotify/
-├── app/
-│   ├── src/main/
-│   │   ├── java/com/example/mednotify/
-│   │   │   ├── MainActivity.java
-│   │   │   ├── AddMedicationActivity.java
-│   │   │   ├── AlarmReceiver.java
-│   │   │   ├── BootReceiver.java
-│   │   │   ├── DatabaseHelper.java
-│   │   │   ├── Medicine.java
-│   │   │   └── MedicineAdapter.java
-│   │   ├── res/
-│   │   └── AndroidManifest.xml
-│   └── build.gradle
-├── gradle/
-│   └── wrapper/
-├── build.gradle
-├── gradle.properties
-├── gradlew
-├── gradlew.bat
-├── settings.gradle
-├── .gitignore
-└── README.md
-```
+Search by medicine name or review the last 7 days, 30 days or all time. Use **Log a past dose** to record a previous dose manually.
 
-## Getting Started
+The percentage shows how often you chose **Taken** among reminders you answered. For example, three taken and one skipped gives 75%. Unanswered alerts, snoozes and manual entries do not affect that percentage. All responses are self-reported.
 
-### Prerequisites
+## Build and run
 
-- Git
-- Android Studio
-- Java Development Kit (JDK) 17
-- Android SDK 34
-- Android device or emulator running Android 7.0 (API 24) or later
-
-### Installation
-
-1. Clone the repository.
+Use Android Studio with JDK 17, Android SDK 34 and a phone or emulator running Android 7.0 (API 24) or later.
 
 ```bash
 git clone https://github.com/CodeSiren1/mednotify.git
+cd mednotify
 ```
 
-2. Open the project in Android Studio.
-3. Allow Gradle to sync and download dependencies.
-4. Connect an Android device or start an emulator.
-5. Run the application.
-6. Enable notification and exact alarm permissions where required.
+Open the cloned folder in Android Studio, let Gradle sync, select a device and click **Run**. The first build may need internet access to download dependencies.
 
-## How It Works
+Allow notifications and enable **Alarms & reminders** for precise scheduling where available. Without exact alarm access, delivery may be delayed. Device battery settings can also affect timing.
 
-1. The user enters medication details and selects a reminder time.
-2. Medication information is stored locally using SQLite.
-3. AlarmManager schedules the reminder.
-4. At the scheduled time, the application triggers a notification and voice reminder.
-5. The user can acknowledge the reminder or snooze it for ten minutes.
+To test, schedule a sample reminder a few minutes ahead. Tap **Taken** when it appears and check that History shows both the alert and your response.
 
-## Current Limitations
+## Implementation
 
-- Medication data is stored locally on the device.
-- Cloud synchronisation is not implemented.
-- Reminder delivery depends on Android permissions and battery optimisation settings.
-- Voice reminders require a compatible Text-to-Speech engine.
+| Java class | Responsibility |
+|---|---|
+| MainActivity | Schedule, reminder editor and history screens |
+| Store | Local SQLite storage for reminders and activity |
+| Timing | Next scheduled occurrence |
+| AlarmReceiver | Notifications, spoken alerts and reminder actions |
+| BootReceiver | Rescheduling after a device restart |
 
-## Future Improvements
+The application ID is `com.example.mednotify.preview`. Schedules and history are local to this installation. MedNotify has no cloud sync. Spoken reminders can reveal names and instructions to people nearby.
 
-- Medication adherence tracking
-- Recurring medication schedules
-- Multilingual voice reminders
-- Medication history and analytics
-- Customisable snooze intervals
+## About
 
-## Disclaimer
+MedNotify is an educational project. The screenshots illustrate app features and provide no dosing guidance. Keep a separate way to track important medication schedules.
 
-MedNotify is an educational project and should not be relied upon as the sole method of managing medication schedules.
-
-## Author
-
-S K Shreedharsha
-
-[GitHub](https://github.com/CodeSiren1) | [LinkedIn](https://www.linkedin.com/in/shreedharsha-sk/)
+**S K Shreedharsha** · [GitHub](https://github.com/CodeSiren1) · [LinkedIn](https://www.linkedin.com/in/shreedharsha-sk/)
