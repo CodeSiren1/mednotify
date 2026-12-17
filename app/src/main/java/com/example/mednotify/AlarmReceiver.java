@@ -1,120 +1,110 @@
 package com.example.mednotify;
 
-import android.annotation.SuppressLint;
-import android.app.AlarmManager;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
+import android.app.*;
+import android.content.*;
 import android.media.AudioAttributes;
 import android.os.Build;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
-import android.widget.Toast;
+import android.speech.tts.*;
 import androidx.core.app.NotificationCompat;
 import java.util.Locale;
+import android.widget.Toast;
 
 public class AlarmReceiver extends BroadcastReceiver {
-
-    public static final String CHANNEL_ID = "med_notify_channel";
-    public static final String ACTION_TAKEN = "com.example.mednotify.ACTION_TAKEN";
-    public static final String ACTION_SNOOZE = "com.example.mednotify.ACTION_SNOOZE";
-
+    static final String CHANNEL="reminders";
     private TextToSpeech tts;
-
-    @SuppressLint("ScheduleExactAlarm")
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        String action = intent.getAction();
-        int medId = intent.getIntExtra("med_id", 1001);
-        String medName = intent.getStringExtra("med_name");
-        String dosage = intent.getStringExtra("dosage");
-
-        NotificationManager notificationManager =
-                (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-
-        // 1. Handle "Taken" action
-        if (ACTION_TAKEN.equals(action)) {
-            if (notificationManager != null) {
-                notificationManager.cancel(medId);
-            }
-            String name = (medName != null) ? medName : "Medication";
-            Toast.makeText(context, name + " marked as taken!", Toast.LENGTH_SHORT).show();
-            return;
+    static PendingIntent task(Context c,int id,String action,long stamp){
+        Intent i=new Intent(c,AlarmReceiver.class).setAction(action)
+            .putExtra("id",id).putExtra("stamp",stamp);
+        return PendingIntent.getBroadcast(c,id,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
+    static void clear(Context c,int id){
+        for(String key:new String[]{"ring","later"})
+            c.getSystemService(AlarmManager.class).cancel(task(c,id,key,0));
+        c.getSystemService(NotificationManager.class).cancel(id);
+    }
+    static boolean exact(Context c){
+        return Build.VERSION.SDK_INT<31 || c.getSystemService(AlarmManager.class).canScheduleExactAlarms();
+    }
+    static void set(Context c,int id,String key,long time){
+        if(time<=0) return;
+        AlarmManager a=c.getSystemService(AlarmManager.class);
+        PendingIntent pi=task(c,id,key,time);
+        if(exact(c)){
+            try { a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pi); return; }
+            catch(SecurityException ignored) { /* Access changed since the check. */ }
         }
-
-        // 2. Handle "Snooze" action (reschedule for 10 minutes)
-        if (ACTION_SNOOZE.equals(action)) {
-            if (notificationManager != null) {
-                notificationManager.cancel(medId);
+        a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pi);
+    }
+    static void schedule(Context c,Store.Plan p){
+        set(c,p.id,"ring",p.due);
+        set(c,p.id,"later",p.snooze);
+    }
+    @Override public void onReceive(Context c,Intent i){
+        try(Store db=new Store(c)){
+            Store.Plan p=db.find(i.getIntExtra("id",-1));
+            if(p==null) return;
+            String key=i.getAction();
+            long now=System.currentTimeMillis();
+            NotificationManager nm=c.getSystemService(NotificationManager.class);
+            if("Taken".equals(key)||"Skipped".equals(key)||"Snooze".equals(key)){
+                if(!db.respond(c,p,i.getLongExtra("stamp",-1),key))
+                    Toast.makeText(c,"Action unavailable. Check your schedule.",Toast.LENGTH_SHORT).show();
+                return;
             }
-
-            AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-            Intent snoozeIntent = new Intent(context, AlarmReceiver.class);
-            snoozeIntent.putExtra("med_id", medId);
-            snoozeIntent.putExtra("med_name", medName);
-            snoozeIntent.putExtra("dosage", dosage);
-
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                flags |= PendingIntent.FLAG_IMMUTABLE;
+            boolean later="later".equals(key);
+            long when=later?p.snooze:p.due;
+            if(when<=0 || when!=i.getLongExtra("stamp",-1) || now<when) return;
+            if(later){p.snooze=0;if(p.pending==0)p.pending=when;}
+            else {
+                if(p.pending>0)db.log(p,"No response recorded");
+                p.pending=when;
+                p.due=p.mask!=0?Timing.next(p.clock,now,p.mask):0;
+                p.snooze=0;
+                nm.cancel(p.id);
             }
-
-            PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                    context,
-                    medId,
-                    snoozeIntent,
-                    flags
-            );
-
-            long snoozeTimeMillis = System.currentTimeMillis() + (10 * 60 * 1000);
-
-            if (alarmManager != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setExactAndAllowWhileIdle(
-                            AlarmManager.RTC_WAKEUP,
-                            snoozeTimeMillis,
-                            pendingIntent
-                    );
-                } else {
-                    alarmManager.setExact(
-                            AlarmManager.RTC_WAKEUP,
-                            snoozeTimeMillis,
-                            pendingIntent
-                    );
-                }
-            }
-
-            Toast.makeText(context, "Snoozed for 10 minutes", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 3. Show notification with action buttons
-        createNotificationChannel(context);
-        showNotification(context, medId, medName, dosage);
-
-        // 4. Check user preference before speaking
-        SharedPreferences prefs = context.getSharedPreferences("MedNotifyPrefs", Context.MODE_PRIVATE);
-        boolean isTtsEnabled = prefs.getBoolean("tts_enabled", false);
-
-        if (isTtsEnabled) {
-            speakMedication(context, medName, dosage);
+            db.getWritableDatabase().execSQL("UPDATE plan SET due=?,snooze=?,pending=? WHERE id=?",new Object[]{p.due,p.snooze,p.pending,p.id});
+            schedule(c,p);
+            if(Build.VERSION.SDK_INT>=26)
+                nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Reminders",NotificationManager.IMPORTANCE_HIGH));
+            boolean blocked=!nm.areNotificationsEnabled() || (Build.VERSION.SDK_INT>=26 &&
+                nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE);
+            if(blocked){ db.log(p,"Notifications blocked"); return; }
+            NotificationCompat.Builder b=new NotificationCompat.Builder(c,CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(p.name)
+                .setContentText(p.note).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH);
+            int minutes=c.getSharedPreferences("prefs",0).getInt("minutes",10);
+            for(String action:new String[]{"Taken","Skipped","Snooze"})
+                b.addAction(0,action.equals("Snooze")?"Snooze "+minutes+"m":action,task(c,p.id,action,p.pending));
+            try { nm.notify(p.id,b.build()); }
+            catch(SecurityException denied){ db.log(p,"Notifications blocked"); return; }
+            db.log(p,"Reminder posted");
+            if(c.getSharedPreferences("prefs",0).getBoolean("voice",false))
+                speakMedication(c,p.name,p.note);
         }
     }
-
     private void speakMedication(Context context, String medName, String dosage) {
         final PendingResult pendingResult = goAsync();
 
         String name = (medName != null && !medName.isEmpty()) ? medName : "your medication";
         String dose = (dosage != null && !dosage.isEmpty()) ? dosage : "prescribed dose";
-        final String speechText = "Time to take " + name + ". Dose: " + dose;
+        String lang=context.getSharedPreferences("prefs",0).getString("lang","en-IN");
+        String intro=lang.startsWith("hi")?"दवा का रिमाइंडर। ":lang.startsWith("ta")?"மருந்து நினைவூட்டல். ":"Medication reminder. ";
+        final String speechText=intro+name+". "+dose;
 
         tts = new TextToSpeech(context.getApplicationContext(), status -> {
             if (status == TextToSpeech.SUCCESS) {
-                tts.setLanguage(Locale.US);
+                Locale requested=Locale.forLanguageTag(lang);
+                android.speech.tts.Voice local=null;
+                java.util.Set<android.speech.tts.Voice> voices=tts.getVoices();
+                if(voices!=null)for(android.speech.tts.Voice v:voices){
+                    if(!v.isNetworkConnectionRequired() && requested.getLanguage().equals(v.getLocale().getLanguage())){
+                        local=v;if(requested.equals(v.getLocale()))break;
+                    }
+                }
+                if(local==null || tts.setVoice(local)!=TextToSpeech.SUCCESS){
+                    cleanupTts(pendingResult);return;
+                }
 
                 AudioAttributes audioAttributes = new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -137,7 +127,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                     }
                 });
 
-                tts.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, "MED_ALERT_UTTERANCE");
+                if(tts.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, "MED_ALERT_UTTERANCE")==TextToSpeech.ERROR)cleanupTts(pendingResult);
             } else {
                 pendingResult.finish();
             }
@@ -150,83 +140,5 @@ public class AlarmReceiver extends BroadcastReceiver {
             tts.shutdown();
         }
         pendingResult.finish();
-    }
-
-    private void showNotification(Context context, int medId, String medName, String dosage) {
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-
-        Intent openAppIntent = new Intent(context, MainActivity.class);
-        PendingIntent openAppPendingIntent = PendingIntent.getActivity(
-                context,
-                medId,
-                openAppIntent,
-                flags
-        );
-
-        // "Taken" Action
-        Intent takenIntent = new Intent(context, AlarmReceiver.class);
-        takenIntent.setAction(ACTION_TAKEN);
-        takenIntent.putExtra("med_id", medId);
-        takenIntent.putExtra("med_name", medName);
-        PendingIntent takenPendingIntent = PendingIntent.getBroadcast(
-                context,
-                medId * 10 + 1,
-                takenIntent,
-                flags
-        );
-
-        // "Snooze" Action
-        Intent snoozeIntent = new Intent(context, AlarmReceiver.class);
-        snoozeIntent.setAction(ACTION_SNOOZE);
-        snoozeIntent.putExtra("med_id", medId);
-        snoozeIntent.putExtra("med_name", medName);
-        snoozeIntent.putExtra("dosage", dosage);
-        PendingIntent snoozePendingIntent = PendingIntent.getBroadcast(
-                context,
-                medId * 10 + 2,
-                snoozeIntent,
-                flags
-        );
-
-        String title = (medName != null && !medName.isEmpty()) ? "Time to take " + medName : "Medication Reminder";
-        String text = (dosage != null && !dosage.isEmpty()) ? "Dose: " + dosage : "Please take your scheduled dose.";
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setContentIntent(openAppPendingIntent)
-                .setAutoCancel(true)
-                .addAction(android.R.drawable.checkbox_on_background, "Taken", takenPendingIntent)
-                .addAction(android.R.drawable.ic_popup_sync, "Snooze (10m)", snoozePendingIntent);
-
-        NotificationManager notificationManager =
-                (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (notificationManager != null) {
-            notificationManager.notify(medId, builder.build());
-        }
-    }
-
-    private void createNotificationChannel(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "Medication Reminders",
-                    NotificationManager.IMPORTANCE_HIGH
-            );
-            channel.setDescription("High-priority medication alerts with voice readout");
-            channel.enableVibration(true);
-
-            NotificationManager notificationManager = context.getSystemService(NotificationManager.class);
-            if (notificationManager != null) {
-                notificationManager.createNotificationChannel(channel);
-            }
-        }
     }
 }
